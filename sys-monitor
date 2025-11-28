@@ -57,6 +57,7 @@ for i; do
         "-o"|"--output")
             defineit
             outputit
+            limitsend $CPUload_per $RAMload_per $HDDfree_per $CPUtemp
             ;;
         "-e"|"--err")
             defineit --log
