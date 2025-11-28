@@ -2,10 +2,64 @@
 
 # sys-monitor:
 
-# DISK INFO
+# Define vars
+# DISK
 diskname=$(basename $(df -h / | grep -o "/dev/[a-z]*"))
 HDDused=$(du -s /* 2>/dev/null | awk '{sum+=$1} END {print sum}')
 HDDtotal=$(($(lsblk -b | grep $diskname | awk '{print $4}' | head -1) / 1024))
 HDDfree_per=$((HDDused * 100 / HDDtotal))
-
 # CPU
+CPUload_per=$(top -bn1 | grep "Cpu" | awk '{print $2 + $4}')
+# RAM
+RAMload_per=$(free | head -2 | tail -1 | awk '{printf "%.1f", $3*100/$2}')
+
+# Free space
+HDDfree=$((HDDtotal - HDDused))
+
+# Temperature(°C) of CPU
+CPUtemp=$(sensors | grep "edge" | awk '{print $2}' | grep -o '[0-9.]' | head -2 | tr -d "\n")
+
+# Logs error
+errlog=$(journalctl --since="24 hours ago" -p crit)
+
+
+# Logic Part
+function outputit() {
+  echo "CPU loading: $CPUload_per %"
+  echo "RAM loading: $RAMload_per %"
+  echo "Disk free space: $((HDDfree / 1024 / 1024))GB ($((100 - HDDfree_per)) %)"
+  echo ""
+  echo "CPU temperature: $CPUtemp °C"
+  echo ""
+  limitsend $CPUload_per $RAMload_per $HDDfree_per $CPUtemp
+}
+
+function limitsend() {
+    # Loading CPU RAM HDD
+    if [[ $XDG_CURRENT_DESKTOP == "KDE" ]]; then
+        [[ $1 -gt 90 ]] && notice-send "Loading CPU is too much"
+        [[ $2 -gt 85 ]] && notice-send "Loading RAM is too much"
+        [[ $3 -lt 15 ]] && notice-send "So low free space"
+        [[ $4 -gt 80 ]] && notice-send "DANGER. CPU is so hot"
+    else
+        [[ $1 -gt 90 ]] && echo "Loading CPU is too much"
+        [[ $2 -gt 85 ]] && echo "Loading RAM is too much"
+        [[ $3 -lt 15 ]] && echo "So low free space"
+        [[ $4 -gt 80 ]] && echo "DANGER. CPU is so hot"
+    fi
+
+}
+
+for i; do
+    case "$i" in
+        "-o"|"--output")
+            outputit
+            ;;
+        "-e"|"--err")
+            echo "$errlog"
+            ;;
+        "")
+            limitsend $CPUload_per $RAMload_per $HDDfree_per $CPUtemp
+            ;;
+    esac
+done
